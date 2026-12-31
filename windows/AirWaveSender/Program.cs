@@ -35,6 +35,7 @@ sealed class TrayAppContext : ApplicationContext, IMMNotificationClient
     private const int DiscoveryPort = 59101;
     private const int DefaultAudioPort = 59100;
     private const int FramesPerPacket = 240; // ~5 ms @ 48 kHz (960 bytes Int16 stereo, MTU-safe)
+    private static readonly Guid SubtypeIeeeFloat = new("00000003-0000-0010-8000-00aa00389b71");
 
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem;
@@ -221,7 +222,8 @@ sealed class TrayAppContext : ApplicationContext, IMMNotificationClient
         var fmt = cap.WaveFormat;
         int channels = fmt.Channels;
         uint sampleRate = (uint)fmt.SampleRate;
-        bool isFloat = fmt.Encoding == WaveFormatEncoding.IeeeFloat;
+        bool isFloat = fmt.Encoding == WaveFormatEncoding.IeeeFloat
+            || (fmt is WaveFormatExtensible ext && ext.SubFormat == SubtypeIeeeFloat);
         int bytesPerSample = fmt.BitsPerSample / 8;
         int frameBytes = channels * bytesPerSample;
         if (frameBytes <= 0) return;
@@ -235,6 +237,22 @@ sealed class TrayAppContext : ApplicationContext, IMMNotificationClient
             {
                 l = BitConverter.ToSingle(e.Buffer, off);
                 r = channels > 1 ? BitConverter.ToSingle(e.Buffer, off + 4) : l;
+            }
+            else if (!isFloat && bytesPerSample == 4)
+            {
+                l = BitConverter.ToInt32(e.Buffer, off) / 2147483648f;
+                r = channels > 1 ? BitConverter.ToInt32(e.Buffer, off + 4) / 2147483648f : l;
+            }
+            else if (bytesPerSample == 3)
+            {
+                int iL = (e.Buffer[off] << 8) | (e.Buffer[off + 1] << 16) | (e.Buffer[off + 2] << 24);
+                l = iL / 2147483648f;
+                if (channels > 1)
+                {
+                    int iR = (e.Buffer[off + 3] << 8) | (e.Buffer[off + 4] << 16) | (e.Buffer[off + 5] << 24);
+                    r = iR / 2147483648f;
+                }
+                else r = l;
             }
             else if (bytesPerSample == 2)
             {
