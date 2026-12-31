@@ -688,11 +688,13 @@ public final class AudioChannel: @unchecked Sendable {
 /// and routes them to the selected output device (speakers or Bluetooth headphones) with auto-recovery.
 @MainActor
 public final class AudioEngine: ObservableObject {
-    public static let maxChannels = 2
+    public static let maxChannels = 3
+    public static let airPlayChannelCount = 2
+    public static let windowsChannelIndex = 2
 
     @Published public private(set) var outputDevices: [AudioOutputDevice] = []
-    @Published public private(set) var channelLevels: [(Float, Float)] = [(0, 0), (0, 0)]
-    @Published public private(set) var channelActive: [Bool] = [false, false]
+    @Published public private(set) var channelLevels: [(Float, Float)] = Array(repeating: (0, 0), count: maxChannels)
+    @Published public private(set) var channelActive: [Bool] = Array(repeating: false, count: maxChannels)
     @Published public private(set) var masterLevelLeft: Float = 0
     @Published public private(set) var masterLevelRight: Float = 0
     @Published public private(set) var isAnyAudioFlowing: Bool = false
@@ -791,8 +793,10 @@ public final class AudioEngine: ObservableObject {
             state.masterMuted = isMuted
             state.syncPhoneVolume = syncWithPhone
         }
-        for ch in channels {
-            ch.ringBuffer.setTargetPrebufferFrames(latencyPreset.targetBufferFrames)
+        for (idx, ch) in channels.enumerated() {
+            // Keep Windows PC LAN channel ultra-low-latency (~25 ms) while AirPlay channels use the preset
+            let target = (idx == Self.windowsChannelIndex) ? 1102 : latencyPreset.targetBufferFrames
+            ch.ringBuffer.setTargetPrebufferFrames(target)
         }
     }
 

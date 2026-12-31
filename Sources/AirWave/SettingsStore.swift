@@ -39,6 +39,9 @@ public final class SettingsStore: ObservableObject {
     @Published public var multiDeviceEnabled: Bool {
         didSet { defaults.set(multiDeviceEnabled, forKey: "multiDeviceEnabled") }
     }
+    @Published public var windowsReceiverEnabled: Bool {
+        didSet { defaults.set(windowsReceiverEnabled, forKey: "windowsReceiverEnabled") }
+    }
     @Published public var outputDeviceUID: String {
         didSet { defaults.set(outputDeviceUID, forKey: "outputDeviceUID") }
     }
@@ -77,6 +80,7 @@ public final class SettingsStore: ObservableObject {
         let defaultName = "\(hostName) (AirWave)"
         self.receiverName = defaults.string(forKey: "receiverName") ?? defaultName
         self.multiDeviceEnabled = defaults.object(forKey: "multiDeviceEnabled") as? Bool ?? true
+        self.windowsReceiverEnabled = defaults.object(forKey: "windowsReceiverEnabled") as? Bool ?? true
         self.outputDeviceUID = defaults.string(forKey: "outputDeviceUID") ?? AudioOutputDevice.systemDefaultUID
         self.masterVolume = defaults.object(forKey: "masterVolume") as? Double ?? 1.0
         self.isMuted = defaults.bool(forKey: "isMuted")

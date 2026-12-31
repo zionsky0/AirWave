@@ -26,6 +26,16 @@ struct SettingsView: View {
                 .font(.caption2)
                 .foregroundColor(.secondary)
 
+            Toggle("Windows PC Receiver (LAN UDP)", isOn: Binding(
+                get: { coordinator.settings.windowsReceiverEnabled },
+                set: { coordinator.settings.windowsReceiverEnabled = $0 }
+            ))
+            .font(.subheadline)
+
+            Text("Receives low-latency WASAPI loopback audio from Windows on UDP 59100 and mixes it with AirPlay.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
             Divider()
 
             HStack {

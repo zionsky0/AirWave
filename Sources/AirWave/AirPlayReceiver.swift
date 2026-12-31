@@ -231,6 +231,7 @@ public final class AirPlayCoordinator: ObservableObject {
     public let settings: SettingsStore
     public let audioEngine: AudioEngine
     @Published public private(set) var channels: [ReceiverChannel] = []
+    public let windowsReceiver: WindowsAudioReceiver
     @Published public private(set) var recentLogs: [String] = []
 
     private var cancellables = Set<AnyCancellable>()
@@ -240,7 +241,7 @@ public final class AirPlayCoordinator: ObservableObject {
     }()
 
     public var connectedCount: Int {
-        channels.filter(\.isConnected).count
+        channels.filter(\.isConnected).count + (windowsReceiver.isConnected ? 1 : 0)
     }
 
     public init() {
@@ -253,6 +254,13 @@ public final class AirPlayCoordinator: ObservableObject {
             }
         }
         self.audioEngine = engine
+        let winRx = WindowsAudioReceiver(audioChannel: engine.channel(AudioEngine.windowsChannelIndex)) { msg in
+            Task { @MainActor in
+                logClosure?(msg)
+            }
+        }
+        self.windowsReceiver = winRx
+
         logClosure = { [weak self] msg in
             self?.appendLog(msg)
         }
@@ -260,7 +268,7 @@ public final class AirPlayCoordinator: ObservableObject {
             self?.appendLog(msg)
         }
 
-        for idx in 0..<AudioEngine.maxChannels {
+        for idx in 0..<AudioEngine.airPlayChannelCount {
             let ch = ReceiverChannel(id: idx, audioChannel: engine.channel(idx)) { [weak self] msg in
                 self?.appendLog(msg)
             }
@@ -269,6 +277,10 @@ public final class AirPlayCoordinator: ObservableObject {
                 .store(in: &cancellables)
             channels.append(ch)
         }
+
+        winRx.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         audioEngine.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -281,7 +293,7 @@ public final class AirPlayCoordinator: ObservableObject {
 
     public func restartReceivers() {
         audioEngine.start()
-        let activeCount = settings.multiDeviceEnabled ? AudioEngine.maxChannels : 1
+        let activeCount = settings.multiDeviceEnabled ? AudioEngine.airPlayChannelCount : 1
         for (idx, ch) in channels.enumerated() {
             if idx < activeCount {
                 let name = settings.displayName(forChannel: idx)
@@ -291,12 +303,19 @@ public final class AirPlayCoordinator: ObservableObject {
                 ch.stop()
             }
         }
+        if settings.windowsReceiverEnabled {
+            let base = settings.receiverName.trimmingCharacters(in: .whitespacesAndNewlines)
+            windowsReceiver.start(advertisedName: base.isEmpty ? "MacBook (AirWave)" : base)
+        } else {
+            windowsReceiver.stop()
+        }
     }
 
     public func shutdown() {
         for ch in channels {
             ch.stop()
         }
+        windowsReceiver.stop()
         audioEngine.stop()
     }
 
@@ -325,9 +344,10 @@ public final class AirPlayCoordinator: ObservableObject {
             }
             .store(in: &cancellables)
 
-        Publishers.CombineLatest3(
+        Publishers.CombineLatest4(
             settings.$receiverName.debounce(for: .milliseconds(500), scheduler: RunLoop.main),
             settings.$multiDeviceEnabled,
+            settings.$windowsReceiverEnabled,
             settings.$password.debounce(for: .milliseconds(500), scheduler: RunLoop.main)
         )
         .dropFirst()

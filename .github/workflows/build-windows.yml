@@ -1,0 +1,30 @@
+name: Build Windows Sender (.exe)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/AirWaveSender/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish self-contained AirWaveSender.exe
+        working-directory: windows/AirWaveSender
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+      - name: Upload AirWaveSender.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AirWaveSender-win-x64
+          path: windows/AirWaveSender/publish/AirWaveSender.exe

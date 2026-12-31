@@ -5,7 +5,8 @@ A free, lightweight, native macOS menu bar AirPlay audio receiver built with Swi
 ## Features
 
 - **Native macOS Menu Bar App**: Runs quietly in your menu bar (`LSUIElement`) with zero Dock clutter.
-- **Simultaneous Multi-Device Mixing**: Advertises two independent AirPlay receiver channels (`AirWave 1` & `AirWave 2`) and mixes both streams together in real time through `AVAudioEngine` — connect your iPhone and iPad simultaneously with per-channel volume sliders, mute buttons, and live stereo level meters.
+- **Simultaneous Multi-Device Mixing**: Advertises two independent AirPlay receiver channels (`AirWave 1` & `AirWave 2`) **plus a Windows PC LAN receiver** and mixes all three streams together in real time through `AVAudioEngine` — hear your iPhone, iPad, and Windows PC simultaneously with per-channel volume sliders, mute buttons, and live stereo level meters.
+- **Windows PC → Mac Low-Latency Streaming (AudioRelay alternative)**: Includes a native Windows WASAPI Loopback sender (`windows/AirWaveSender` C# tray app + `windows/airwave_sender.py` quick-run script) that auto-discovers your Mac over LAN UDP (`59100`/`59101`) and automatically follows both Windows and macOS audio device switches without ever restarting.
 - **Lossless & Low-Latency Audio**: Supports **ALAC Lossless**, **AAC-ELD**, **AAC-LC**, and **16-bit PCM** via hardware-accelerated CoreAudio (`AudioConverter`).
 - **A/V Sync for Video**: Uses AirPlay NTP playback timestamps and output presentation latency compensation so iPhone/iPad video stays synced with Mac audio.
 - **Bluetooth & Headphone Auto-Recovery**: Automatically adapts when switching between MacBook speakers, AirPods, and Bluetooth headphones (48 kHz ↔ 44.1 kHz) without dropping the audio engine.

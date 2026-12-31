@@ -98,6 +98,18 @@ struct MenuBarPopoverView: View {
                 )
             }
 
+            if coordinator.settings.windowsReceiverEnabled {
+                WindowsChannelCardView(
+                    receiver: coordinator.windowsReceiver,
+                    levels: AudioEngine.windowsChannelIndex < coordinator.audioEngine.channelLevels.count
+                        ? coordinator.audioEngine.channelLevels[AudioEngine.windowsChannelIndex]
+                        : (0, 0),
+                    isFlowing: AudioEngine.windowsChannelIndex < coordinator.audioEngine.channelActive.count
+                        ? coordinator.audioEngine.channelActive[AudioEngine.windowsChannelIndex]
+                        : false
+                )
+            }
+
             // Master Output Device & Volume
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -225,6 +237,74 @@ private struct ChannelCardView: View {
                     .controlSize(.small)
 
                 Text("\(Int(channel.channelVolume * 100))%")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 32, alignment: .trailing)
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.05))
+        .cornerRadius(8)
+    }
+}
+
+private struct WindowsChannelCardView: View {
+    @ObservedObject var receiver: WindowsAudioReceiver
+    let levels: (Float, Float)
+    let isFlowing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(receiver.isConnected ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.12))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: receiver.isConnected ? "desktopcomputer" : "pc")
+                        .foregroundColor(receiver.isConnected ? .blue : .secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(receiver.isConnected ? "Windows PC (\(receiver.senderAddress))" : "Windows PC (LAN)")
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                        if receiver.isConnected {
+                            Text("\(receiver.sourceSampleRate / 1000) kHz")
+                                .font(.system(size: 9, weight: .semibold))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.blue.opacity(0.15))
+                                .cornerRadius(3)
+                        }
+                    }
+
+                    Text(receiver.isConnected
+                         ? (isFlowing ? "Streaming low-latency LAN audio" : "Connected (silent)")
+                         : (receiver.isListening ? "Listening on UDP \(WindowsAudioReceiver.audioPort)…" : "Stopped"))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+
+            StereoLevelBar(left: levels.0, right: levels.1)
+
+            HStack(spacing: 6) {
+                Button {
+                    receiver.isChannelMuted.toggle()
+                } label: {
+                    Image(systemName: receiver.isChannelMuted ? "speaker.slash" : "speaker.wave.1")
+                        .font(.caption)
+                        .frame(width: 14)
+                }
+                .buttonStyle(.borderless)
+
+                Slider(value: $receiver.channelVolume, in: 0...1.5)
+                    .controlSize(.small)
+
+                Text("\(Int(receiver.channelVolume * 100))%")
                     .font(.caption2.monospacedDigit())
                     .foregroundColor(.secondary)
                     .frame(width: 32, alignment: .trailing)
