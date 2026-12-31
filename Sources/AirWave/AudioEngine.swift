@@ -186,7 +186,6 @@ public final class AudioRingBuffer: @unchecked Sendable {
                       ntpLocalNs: UInt64 = 0,
                       outputLatencyNs: UInt64 = 0) {
         guard frameCount > 0 else { return }
-        let nowNs = Self.currentRealtimeNs()
         os_unfair_lock_lock(&lock)
 
         let maxAllowed = min(capacityFrames, max(targetPrebufferFrames * 4, 154350))
@@ -213,6 +212,7 @@ public final class AudioRingBuffer: @unchecked Sendable {
         consecutiveEmptyReads = 0
 
         if isBuffering {
+            let nowNs = Self.currentRealtimeNs()
             if scheduledReleaseTimeNs == 0 && ntpLocalNs > 0 {
                 let targetNs = ntpLocalNs > outputLatencyNs ? (ntpLocalNs - outputLatencyNs) : ntpLocalNs
                 let leadNs = Int64(bitPattern: targetNs) &- Int64(bitPattern: nowNs)
@@ -241,10 +241,9 @@ public final class AudioRingBuffer: @unchecked Sendable {
                      right: UnsafeMutablePointer<Float>,
                      frameCount: Int,
                      gain: Float) -> (active: Bool, peakL: Float, peakR: Float) {
-        let nowNs = Self.currentRealtimeNs()
         os_unfair_lock_lock(&lock)
 
-        if isBuffering && scheduledReleaseTimeNs > 0 && countFrames >= 352 && nowNs >= scheduledReleaseTimeNs {
+        if isBuffering && scheduledReleaseTimeNs > 0 && countFrames >= 352 && Self.currentRealtimeNs() >= scheduledReleaseTimeNs {
             isBuffering = false
             fadeInRemaining = 64
         }
@@ -745,7 +744,6 @@ public final class AudioEngine: ObservableObject {
         refreshDevices()
         installHardwareListeners()
         setupAudioGraph()
-        startMeterTimer()
     }
 
     deinit {
@@ -977,20 +975,35 @@ public final class AudioEngine: ObservableObject {
         }
     }
 
+    public func setMeteringEnabled(_ enabled: Bool) {
+        if enabled {
+            guard meterTimer == nil else { return }
+            startMeterTimer()
+        } else {
+            meterTimer?.invalidate()
+            meterTimer = nil
+        }
+    }
+
     private func startMeterTimer() {
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 var levels: [(Float, Float)] = []
+                levels.reserveCapacity(self.channels.count)
                 var actives: [Bool] = []
+                actives.reserveCapacity(self.channels.count)
                 var maxL: Float = 0
                 var maxR: Float = 0
 
                 for ch in self.channels {
                     let (pL, pR, active) = ch.stateLock.withLock { state -> (Float, Float, Bool) in
                         let snap = (state.peakL, state.peakR, state.active)
-                        state.peakL *= 0.82
-                        state.peakR *= 0.82
+                        state.peakL *= 0.72
+                        state.peakR *= 0.72
+                        if state.peakL < 0.002 { state.peakL = 0 }
+                        if state.peakR < 0.002 { state.peakR = 0 }
                         return snap
                     }
                     let cL = min(max(pL, 0), 1)
@@ -1001,11 +1014,25 @@ public final class AudioEngine: ObservableObject {
                     maxR = max(maxR, cR)
                 }
 
-                self.channelLevels = levels
-                self.channelActive = actives
-                self.masterLevelLeft = maxL
-                self.masterLevelRight = maxR
-                self.isAnyAudioFlowing = actives.contains(true)
+                let levelsChanged = levels.count != self.channelLevels.count || zip(levels, self.channelLevels).contains {
+                    abs($0.0 - $1.0) > 0.005 || abs($0.1 - $1.1) > 0.005
+                }
+                if levelsChanged {
+                    self.channelLevels = levels
+                }
+                if actives != self.channelActive {
+                    self.channelActive = actives
+                }
+                if abs(maxL - self.masterLevelLeft) > 0.005 {
+                    self.masterLevelLeft = maxL
+                }
+                if abs(maxR - self.masterLevelRight) > 0.005 {
+                    self.masterLevelRight = maxR
+                }
+                let flowing = actives.contains(true)
+                if flowing != self.isAnyAudioFlowing {
+                    self.isAnyAudioFlowing = flowing
+                }
             }
         }
     }

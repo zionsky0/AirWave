@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import os
 import CAirPlayCore
 
 /// Represents one independent AirPlay receiver endpoint (e.g. Channel 1 for iPhone, Channel 2 for iPad).
@@ -28,7 +29,7 @@ public final class ReceiverChannel: ObservableObject, Identifiable {
     private var bridge: OpaquePointer?
     private var retainedSelf: Unmanaged<ReceiverChannel>?
     private let logger: (String) -> Void
-    private var packetsReceived: Int = 0
+    private nonisolated let packetState = OSAllocatedUnfairLock(initialState: (receivedAny: false, lastCodec: UInt8(255)))
 
     public init(id: Int, audioChannel: AudioChannel, logger: @escaping (String) -> Void) {
         self.id = id
@@ -45,7 +46,10 @@ public final class ReceiverChannel: ObservableObject, Identifiable {
     public func start(name: String, hwAddr: [UInt8], password: String) {
         stop()
         advertisedName = name
-        packetsReceived = 0
+        packetState.withLock {
+            $0.receivedAny = false
+            $0.lastCodec = 255
+        }
 
         let box = Unmanaged.passRetained(self)
         self.retainedSelf = box
@@ -70,13 +74,22 @@ public final class ReceiverChannel: ObservableObject, Identifiable {
             let packetData = Data(bytes: dataPtr, count: Int(len))
             let codec = AirPlayCodec(rawValue: ct) ?? .alac
             ch.audioChannel.enqueueEncodedPacket(packetData, codec: codec, ntpLocalNs: ntpLocal)
-            Task { @MainActor in
-                ch.packetsReceived += 1
-                if ch.packetsReceived == 1 {
-                    ch.logger("[Ch \(ch.id + 1)] First audio packet: \(codec.displayName), \(len) bytes")
-                }
-                if ch.activeCodec != codec {
-                    ch.activeCodec = codec
+            let (isFirst, codecChanged) = ch.packetState.withLock { state -> (Bool, Bool) in
+                let first = !state.receivedAny
+                let changed = state.lastCodec != ct
+                state.receivedAny = true
+                state.lastCodec = ct
+                return (first, changed)
+            }
+            if isFirst || codecChanged {
+                let packetLen = len
+                Task { @MainActor in
+                    if isFirst {
+                        ch.logger("[Ch \(ch.id + 1)] First audio packet: \(codec.displayName), \(packetLen) bytes")
+                    }
+                    if ch.activeCodec != codec {
+                        ch.activeCodec = codec
+                    }
                 }
             }
         }
@@ -124,7 +137,10 @@ public final class ReceiverChannel: ObservableObject, Identifiable {
                 ch.connectedClientName = clientName
                 ch.connectedClientModel = model
                 ch.displayedPIN = nil
-                ch.packetsReceived = 0
+                ch.packetState.withLock {
+                    $0.receivedAny = false
+                    $0.lastCodec = 255
+                }
                 ch.logger("[Ch \(ch.id + 1)] Connected: \(clientName) (\(model))")
             }
         }
@@ -282,7 +298,14 @@ public final class AirPlayCoordinator: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
-        audioEngine.objectWillChange
+        audioEngine.$outputDevices
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        audioEngine.$isAnyAudioFlowing
+            .removeDuplicates()
+            .dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 

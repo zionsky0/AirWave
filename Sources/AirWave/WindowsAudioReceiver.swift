@@ -179,7 +179,7 @@ public final class WindowsAudioReceiver: ObservableObject {
         var buf = [UInt8](repeating: 0, count: 8192)
         var floatScratch = [Float](repeating: 0, count: 4096)
         var resampledScratch = [Float](repeating: 0, count: 4096)
-        var lastSenderIP = ""
+        var lastSenderAddrRaw: UInt32 = 0
         var lastRate: UInt32 = 0
 
         while running {
@@ -268,16 +268,21 @@ public final class WindowsAudioReceiver: ObservableObject {
                 }
             }
 
-            lastPacketUptime = DispatchTime.now().uptimeNanoseconds
+            let nowUptime = DispatchTime.now().uptimeNanoseconds
+            let prevUptime = lastPacketUptime
+            lastPacketUptime = nowUptime
+            if prevUptime > 0 && nowUptime > prevUptime && (nowUptime - prevUptime) > 2_500_000_000 {
+                lastSenderAddrRaw = 0
+            }
 
-            var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            var addrCopy = srcAddr.sin_addr
-            inet_ntop(AF_INET, &addrCopy, &ipBuf, socklen_t(INET_ADDRSTRLEN))
-            let senderIP = String(cString: ipBuf)
-
-            if senderIP != lastSenderIP || sampleRate != lastRate {
-                lastSenderIP = senderIP
+            let senderAddrRaw = srcAddr.sin_addr.s_addr
+            if senderAddrRaw != lastSenderAddrRaw || sampleRate != lastRate {
+                lastSenderAddrRaw = senderAddrRaw
                 lastRate = sampleRate
+                var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                var addrCopy = srcAddr.sin_addr
+                inet_ntop(AF_INET, &addrCopy, &ipBuf, socklen_t(INET_ADDRSTRLEN))
+                let senderIP = String(cString: ipBuf)
                 Task { @MainActor in
                     let wasConnected = self.isConnected
                     self.isConnected = true

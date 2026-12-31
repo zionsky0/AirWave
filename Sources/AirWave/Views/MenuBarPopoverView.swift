@@ -2,7 +2,13 @@ import SwiftUI
 
 struct MenuBarPopoverView: View {
     @ObservedObject var coordinator: AirPlayCoordinator
+    @ObservedObject private var audioEngine: AudioEngine
     @State private var selectedTab: PopoverTab = .mixer
+
+    init(coordinator: AirPlayCoordinator) {
+        self.coordinator = coordinator
+        self._audioEngine = ObservedObject(wrappedValue: coordinator.audioEngine)
+    }
 
     enum PopoverTab: String, CaseIterable {
         case mixer = "Mixer"
@@ -67,6 +73,12 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(14)
+        .onAppear {
+            audioEngine.setMeteringEnabled(true)
+        }
+        .onDisappear {
+            audioEngine.setMeteringEnabled(false)
+        }
     }
 
     private var statusFooter: String {
@@ -89,11 +101,11 @@ struct MenuBarPopoverView: View {
             ForEach(visibleChannels) { ch in
                 ChannelCardView(
                     channel: ch,
-                    levels: ch.id < coordinator.audioEngine.channelLevels.count
-                        ? coordinator.audioEngine.channelLevels[ch.id]
+                    levels: ch.id < audioEngine.channelLevels.count
+                        ? audioEngine.channelLevels[ch.id]
                         : (0, 0),
-                    isFlowing: ch.id < coordinator.audioEngine.channelActive.count
-                        ? coordinator.audioEngine.channelActive[ch.id]
+                    isFlowing: ch.id < audioEngine.channelActive.count
+                        ? audioEngine.channelActive[ch.id]
                         : false
                 )
             }
@@ -101,11 +113,11 @@ struct MenuBarPopoverView: View {
             if coordinator.settings.windowsReceiverEnabled {
                 WindowsChannelCardView(
                     receiver: coordinator.windowsReceiver,
-                    levels: AudioEngine.windowsChannelIndex < coordinator.audioEngine.channelLevels.count
-                        ? coordinator.audioEngine.channelLevels[AudioEngine.windowsChannelIndex]
+                    levels: AudioEngine.windowsChannelIndex < audioEngine.channelLevels.count
+                        ? audioEngine.channelLevels[AudioEngine.windowsChannelIndex]
                         : (0, 0),
-                    isFlowing: AudioEngine.windowsChannelIndex < coordinator.audioEngine.channelActive.count
-                        ? coordinator.audioEngine.channelActive[AudioEngine.windowsChannelIndex]
+                    isFlowing: AudioEngine.windowsChannelIndex < audioEngine.channelActive.count
+                        ? audioEngine.channelActive[AudioEngine.windowsChannelIndex]
                         : false
                 )
             }
