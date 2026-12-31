@@ -24,7 +24,7 @@ A free, lightweight, native macOS menu bar AirPlay audio receiver built with Swi
 ## Build & Install
 
 ```bash
-git clone https://github.com/<your-username>/AirWave.git
+git clone https://github.com/zionsky0/AirWave.git
 cd AirWave
 ./build_app.sh --install
 open /Applications/AirWave.app
